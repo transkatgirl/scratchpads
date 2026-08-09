@@ -1,6 +1,12 @@
 //! Avoiding allocations on stable Rust made easy.
 //!
 //! This crate provides a very thin wrapper over a [memory arena](https://www.capturedlambda.dev/blog/zig-allocators-rust_ergo/), allowing unnecessary allocations to be avoided without manually managing pre-allocated collections.
+//!
+//! # Feature flags
+//!
+//! - `hashbrown` *(enabled by default)*: Provides `ScratchpadMap` and `ScratchpadSet`.
+//! - `linked-list`: Provides `ScratchpadLinkedList`. **Requires `std`.**
+//! - `pstd`: Provides `ScratchpadString`. **Requires `std`.**
 
 #![no_std]
 #![forbid(non_ascii_idents)]
@@ -68,7 +74,7 @@ impl Scratchpad {
     ///
     /// # Panics
     ///
-    /// Panics if the allocation fails or if `size` exceeds [`isize::MAX`].
+    /// Panics if the allocation fails or if `size` exceeds [`isize::MAX`] when rounded up to the arena's memory alignment.
     #[allow(clippy::expect_used, reason = "Documented panic")]
     pub fn with_capacity(size: usize) -> Self {
         Self {
@@ -110,11 +116,16 @@ impl Scratchpad {
     }
 }
 
-#[allow(clippy::missing_trait_methods, reason = "Unnecessary")]
 impl Clone for Scratchpad {
+    /// Equivalent to [`Scratchpad::new`].
     #[inline]
     fn clone(&self) -> Self {
         Self::new()
+    }
+    /// Clears `self` without inheriting `source`'s contents or capacity.
+    #[inline]
+    fn clone_from(&mut self, _source: &Self) {
+        self.arena.reset();
     }
 }
 
@@ -124,7 +135,7 @@ const ALIGN: usize = 8;
 /// The underling memory arena used by [`Scratchpad`].
 pub type ScratchpadArena = Bump<Global, BumpSettings<ALIGN, true, false, false, true, true, 512>>;
 /// A [`Scratchpad`] backed [`Box`].
-pub type ScratchpadBox<'a, T> = Box<T, &'a &'a mut ScratchpadArena>;
+pub type ScratchpadBox<'a, T> = Box<T, &'a ScratchpadArena>;
 /// A [`Scratchpad`] backed [`Vec`].
 pub type ScratchpadVec<'a, T> = Vec<T, &'a ScratchpadArena>;
 #[cfg(feature = "pstd")]
@@ -175,7 +186,7 @@ impl ScratchpadGuard<'_> {
     #[inline]
     /// Returns a [`ScratchpadBox`] backed by the arena.
     pub fn alloc<T>(&self, value: T) -> ScratchpadBox<'_, T> {
-        self.inner.alloc(value).into_box(&self.inner)
+        self.inner.alloc(value).into_box(&*self.inner)
     }
     #[must_use]
     #[inline]

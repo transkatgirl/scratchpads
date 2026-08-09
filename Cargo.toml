@@ -1,0 +1,40 @@
+[package]
+name = "scratchpads"
+version = "0.1.0"
+authors = [
+	"transkatgirl",
+]
+license = "Unlicense"
+description = "Avoiding allocations made easy."
+categories = [
+	"rust-patterns",
+	"memory-management",
+	"no-std",
+]
+keywords = [
+	"arena",
+	"bump",
+	"utility",
+]
+repository = "https://github.com/transkatgirl/scratchpads"
+edition = "2024"
+
+[features]
+default = ["hashbrown"]
+hashbrown = ["dep:hashbrown"]
+linked-list = ["dep:linked-list"] # requires std
+pstd = ["dep:pstd"] # requires std
+
+[dependencies]
+allocator-api2 = { version = "0.2.21", default-features = false }
+bump-scope = { version = "2.3.3", features = [
+	"alloc",
+	"allocator-api2-02",
+	"panic-on-alloc",
+], default-features = false }
+pstd = { version = "1.0.152", features = ["unsafe-optim"], default-features = false, optional = true }
+hashbrown = { version = "0.17.1", features = [
+	"allocator-api2",
+	"inline-more",
+], default-features = false, optional = true }
+linked-list = { version = "0.1.0", default-features = false, optional = true }

@@ -153,7 +153,7 @@ pub type ScratchpadLinkedList<'a, T> = LinkedList<T, &'a ScratchpadArena>;
 
 #[derive(Debug)]
 #[must_use]
-/// A guard which clears the underlying memory arena when dropped.
+/// A guard which clears the underlying memory arena when dropped, allowing its memory to be reused by later guards.
 ///
 /// Clearing the memory arena may free a subset of the arena's inner memory in order to improve spatial locality for subsequent iterations.
 pub struct ScratchpadGuard<'a> {

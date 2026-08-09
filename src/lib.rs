@@ -2,6 +2,45 @@
 //!
 //! This crate provides a very thin wrapper over a [memory arena](https://www.capturedlambda.dev/blog/zig-allocators-rust_ergo/), allowing unnecessary allocations to be avoided without manually managing pre-allocated collections.
 //!
+//! # Examples
+//!
+//! Create a [`Scratchpad`] once, then use a [`ScratchpadGuard`] to build temporary
+//! collections backed by the arena. When the guard is dropped, the arena is cleared
+//! and its memory is reused by later guards:
+//!
+//! ```
+//! use scratchpads::Scratchpad;
+//!
+//! let mut pad = Scratchpad::new();
+//!
+//! for chunk in [[3_u32, 1, 2], [6, 5, 4]] {
+//!     let guard = pad.guard();
+//!
+//!     let mut sorted = guard.vec();
+//!     sorted.extend(chunk);
+//!     sorted.sort_unstable();
+//!
+//!     assert!(sorted.is_sorted());
+//! } // the guard is dropped here, clearing the arena for the next iteration
+//! ```
+//!
+//! Multiple collections can share a single guard:
+//!
+//! ```
+//! use scratchpads::Scratchpad;
+//!
+//! let mut pad = Scratchpad::with_capacity(1024);
+//! let guard = pad.guard();
+//!
+//! let mut names = guard.vec();
+//! names.extend(["alice", "bob"]);
+//!
+//! let boxed = guard.alloc(42_u32);
+//!
+//! assert_eq!(names.as_slice(), ["alice", "bob"]);
+//! assert_eq!(*boxed, 42);
+//! ```
+//!
 //! # Feature flags
 //!
 //! - `hashbrown` *(enabled by default)*: Provides `ScratchpadMap` and `ScratchpadSet`.
@@ -105,13 +144,13 @@ impl Scratchpad {
     #[must_use]
     #[inline]
     /// Returns a reference to the inner memory arena.
-    pub const fn as_inner(&self) -> &ScratchpadArena {
+    pub const fn arena(&self) -> &ScratchpadArena {
         &self.arena
     }
     #[must_use]
     #[inline]
     /// Returns a mutable reference to the inner memory arena.
-    pub const fn as_inner_mut(&mut self) -> &mut ScratchpadArena {
+    pub const fn arena_mut(&mut self) -> &mut ScratchpadArena {
         &mut self.arena
     }
 }
@@ -173,18 +212,22 @@ impl ScratchpadGuard<'_> {
     #[must_use]
     #[inline]
     /// Returns a reference to the inner memory arena.
-    pub const fn as_inner(&self) -> &ScratchpadArena {
+    pub const fn arena(&self) -> &ScratchpadArena {
         self.inner
     }
     #[must_use]
     #[inline]
     /// Returns a mutable reference to the inner memory arena.
-    pub const fn as_inner_mut(&mut self) -> &mut ScratchpadArena {
+    pub const fn arena_mut(&mut self) -> &mut ScratchpadArena {
         self.inner
     }
     #[must_use]
     #[inline]
     /// Returns a [`ScratchpadBox`] backed by the arena.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the allocation fails.
     pub fn alloc<T>(&self, value: T) -> ScratchpadBox<'_, T> {
         self.inner.alloc(value).into_box(&*self.inner)
     }
@@ -197,6 +240,10 @@ impl ScratchpadGuard<'_> {
     #[must_use]
     #[inline]
     /// Returns a [`ScratchpadVec`] with at least the specified capacity backed by the arena.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the allocation fails.
     pub fn vec_with_capacity<T>(&self, capacity: usize) -> ScratchpadVec<'_, T> {
         Vec::with_capacity_in(capacity, self.inner)
     }
@@ -221,6 +268,10 @@ impl ScratchpadGuard<'_> {
     #[must_use]
     #[inline]
     /// Returns a [`ScratchpadSet`] with the given hasher and at least the specified capacity backed by the arena.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the allocation fails.
     pub fn set_with_capacity<T, S>(&self, capacity: usize, hasher: S) -> ScratchpadSet<'_, T, S>
     where
         S: BuildHasher,
@@ -241,6 +292,10 @@ impl ScratchpadGuard<'_> {
     #[must_use]
     #[inline]
     /// Returns a [`ScratchpadMap`] with the given hasher and at least the specified capacity backed by the arena.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the allocation fails.
     pub fn map_with_capacity<K, V, S>(
         &self,
         capacity: usize,
@@ -261,13 +316,15 @@ impl ScratchpadGuard<'_> {
     #[inline]
     /// Resets the memory arena.
     ///
-    /// This may free a subset of the arena's inner memory in order to improve spatial locality for subsequent iterations.
+    /// This may free a subset of the arena's inner memory in order to improve spatial locality for subsequent iterations. Use [`Self::reset_retaining_capacity`] to retain all of the arena's capacity instead.
     pub fn reset(&mut self) {
         self.inner.reset();
     }
-    /// Resets the memory arena without freeing any of the arena's inner memory.
+    /// Resets the memory arena while retaining all of its capacity.
+    ///
+    /// Unlike [`Self::reset`], this does not free any of the arena's inner memory.
     #[inline]
-    pub fn reset_plain(&mut self) {
+    pub fn reset_retaining_capacity(&mut self) {
         self.inner.reset_to_start();
     }
 }

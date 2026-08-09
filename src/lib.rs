@@ -16,10 +16,11 @@
 #![allow(clippy::allow_attributes, reason = "Conflicting lint")]
 #![allow(clippy::exhaustive_structs, reason = "API")]
 #![allow(clippy::pub_use, reason = "API")]
-#![allow(clippy::arbitrary_source_item_ordering, reason = "Readability")]
-#![allow(clippy::single_char_lifetime_names, reason = "Readability")]
+#![allow(clippy::arbitrary_source_item_ordering, reason = "Style")]
+#![allow(clippy::single_char_lifetime_names, reason = "Style")]
 #![allow(clippy::implicit_return, reason = "Style")]
-#![allow(clippy::allow_attributes_without_reason)] // TODO
+
+use core::alloc::Layout;
 
 #[cfg(feature = "hashbrown")]
 use core::hash::BuildHasher;
@@ -64,13 +65,25 @@ impl Scratchpad {
     }
     #[inline]
     /// Creates an arena with capacity for at least `size` bytes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the allocation fails or if `size` exceeds [`isize::MAX`].
+    #[allow(clippy::expect_used, reason = "Documented panic")]
     pub fn with_capacity(size: usize) -> Self {
         Self {
-            arena: Bump::with_size(size),
+            arena: Bump::with_capacity(
+                Layout::from_size_align(size, ALIGN)
+                    .expect("`size` should not exceed `isize::MAX`"),
+            ),
         }
     }
     #[inline]
     /// Reserves capacity for `additional` more bytes to be stored in the arena.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the allocation fails.
     pub fn reserve(&mut self, additional: usize) {
         self.arena.reserve(additional);
     }
@@ -105,8 +118,11 @@ impl Clone for Scratchpad {
     }
 }
 
+/// Memory alignment (must be 1, 2, 4, 8, or 16).
+const ALIGN: usize = 8;
+
 /// The underling memory arena used by [`Scratchpad`].
-pub type ScratchpadArena = Bump<Global, BumpSettings<8, true, false, false, true, true, 512>>;
+pub type ScratchpadArena = Bump<Global, BumpSettings<ALIGN, true, false, false, true, true, 512>>;
 /// A [`Scratchpad`] backed [`Box`].
 pub type ScratchpadBox<'a, T> = Box<T, &'a &'a mut ScratchpadArena>;
 /// A [`Scratchpad`] backed [`Vec`].
@@ -177,7 +193,7 @@ impl ScratchpadGuard<'_> {
     #[must_use]
     #[inline]
     /// Returns a [`ScratchpadString`] backed by the arena.
-    pub const fn string<T>(&self) -> ScratchpadString<'_> {
+    pub const fn string(&self) -> ScratchpadString<'_> {
         StringA::new_in(self.inner)
     }
     #[cfg(feature = "hashbrown")]
